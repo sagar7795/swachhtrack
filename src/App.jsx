@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Pause,
   Play,
+  KeyRound,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -40,8 +41,10 @@ import {
 } from 'recharts';
 
 const STORAGE_KEY = 'swachhtrack_react_v1';
+const DEFAULT_ADMIN_AUTH = { username: 'Sagar', password: 'Sagar@123' };
 
 const getDefaultState = () => ({
+  adminAuth: { ...DEFAULT_ADMIN_AUTH },
   config: {
     townName: 'Hubballi',
     protocol: 'Wi-Fi / MQTT',
@@ -84,7 +87,13 @@ const loadInitialState = () => {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.bins) && Array.isArray(parsed.trucks)) {
-        return parsed;
+        return {
+          ...parsed,
+          adminAuth:
+            parsed.adminAuth && parsed.adminAuth.username && parsed.adminAuth.password
+              ? parsed.adminAuth
+              : { ...DEFAULT_ADMIN_AUTH },
+        };
       }
     }
   } catch {
@@ -187,8 +196,12 @@ export default function App() {
 
   // Modals
   const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [loginForm, setLoginForm] = useState({ username: 'admin', password: 'admin123' });
+  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [loginError, setLoginError] = useState(false);
+
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [passwordDraft, setPasswordDraft] = useState({ username: '', currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passwordError, setPasswordError] = useState('');
 
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [locationDraft, setLocationDraft] = useState({ townName: '', protocol: 'Wi-Fi / MQTT', alertThreshold: 85 });
@@ -343,16 +356,58 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
+  const adminAuth = data.adminAuth || DEFAULT_ADMIN_AUTH;
+
   const handleAdminLoginSubmit = (e) => {
     e.preventDefault();
-    if (loginForm.username.trim() === 'admin' && loginForm.password.trim() === 'admin123') {
+    if (loginForm.username.trim() === adminAuth.username && loginForm.password === adminAuth.password) {
       setLoginError(false);
       setShowAdminLogin(false);
+      setLoginForm({ username: '', password: '' });
       switchToRole('admin');
-      addToast('Signed in to Admin Portal.', 'success');
+      addToast(`Signed in as ${adminAuth.username}.`, 'success');
     } else {
       setLoginError(true);
     }
+  };
+
+  const openChangePasswordModal = () => {
+    setPasswordDraft({
+      username: adminAuth.username,
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+    });
+    setPasswordError('');
+    setShowChangePasswordModal(true);
+  };
+
+  const handleSavePassword = (e) => {
+    e.preventDefault();
+    const cleanUser = passwordDraft.username.trim();
+    if (!cleanUser) {
+      setPasswordError('Admin username cannot be empty.');
+      return;
+    }
+    if (passwordDraft.currentPassword !== adminAuth.password) {
+      setPasswordError('Current password is incorrect.');
+      return;
+    }
+    if (passwordDraft.newPassword.length < 6) {
+      setPasswordError('New password must be at least 6 characters.');
+      return;
+    }
+    if (passwordDraft.newPassword !== passwordDraft.confirmPassword) {
+      setPasswordError('New password and confirm password do not match.');
+      return;
+    }
+    setData((prev) => ({
+      ...prev,
+      adminAuth: { username: cleanUser, password: passwordDraft.newPassword },
+    }));
+    setShowChangePasswordModal(false);
+    setPasswordError('');
+    addToast(`Updated admin credentials for ${cleanUser}.`, 'success');
   };
 
   // Actions
@@ -861,6 +916,7 @@ export default function App() {
               onClick={() => {
                 if (role !== 'admin') {
                   setLoginError(false);
+                  setLoginForm({ username: '', password: '' });
                   setShowAdminLogin(true);
                 }
               }}
@@ -983,6 +1039,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setLoginError(false);
+                  setLoginForm({ username: '', password: '' });
                   setShowAdminLogin(true);
                 }}
                 style={{ backgroundColor: PALETTE.darkAlt }}
@@ -1017,6 +1074,14 @@ export default function App() {
                 >
                   <Plus className="w-4 h-4" />
                   <span>Add Smart Bin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openChangePasswordModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 shadow-sm transition"
+                >
+                  <KeyRound className="w-4 h-4" style={{ color: PALETTE.lavenderDeep }} />
+                  <span>Change Password</span>
                 </button>
                 <button
                   type="button"
@@ -1869,8 +1934,7 @@ export default function App() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
                 <input type="password" required value={loginForm.password} onChange={(e) => setLoginForm((p) => ({ ...p, password: e.target.value }))} className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
               </div>
-              {loginError && <p className="text-xs font-semibold" style={{ color: PALETTE.pinkDeep }}>Invalid credentials. Use admin / admin123.</p>}
-              <p className="text-[11px] text-slate-400">Demo credentials: <strong>admin</strong> / <strong>admin123</strong></p>
+              {loginError && <p className="text-xs font-semibold" style={{ color: PALETTE.pinkDeep }}>Invalid username or password.</p>}
               <div className="flex justify-end gap-2 pt-1">
                 <button type="button" onClick={() => setShowAdminLogin(false)} className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700">Cancel</button>
                 <button type="submit" style={gradientBtnStyle} className="px-4 py-2 rounded-xl text-sm font-semibold">Sign In</button>
@@ -2066,6 +2130,75 @@ export default function App() {
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setShowEditReportModal(false)} className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700">Cancel</button>
                 <button type="submit" style={gradientBtnStyle} className="px-4 py-2 rounded-xl text-sm font-semibold">Update Complaint</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Change Admin Password Modal */}
+      {showChangePasswordModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Change Admin Credentials</h3>
+                <p className="text-xs text-slate-500">Update your admin username or password (saved locally)</p>
+              </div>
+              <button type="button" onClick={() => setShowChangePasswordModal(false)} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleSavePassword} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Admin Username</label>
+                <input
+                  type="text"
+                  required
+                  value={passwordDraft.username}
+                  onChange={(e) => setPasswordDraft((p) => ({ ...p, username: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Current Password</label>
+                <input
+                  type="password"
+                  required
+                  value={passwordDraft.currentPassword}
+                  onChange={(e) => setPasswordDraft((p) => ({ ...p, currentPassword: e.target.value }))}
+                  placeholder="Enter current password"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passwordDraft.newPassword}
+                  onChange={(e) => setPasswordDraft((p) => ({ ...p, newPassword: e.target.value }))}
+                  placeholder="At least 6 characters"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passwordDraft.confirmPassword}
+                  onChange={(e) => setPasswordDraft((p) => ({ ...p, confirmPassword: e.target.value }))}
+                  placeholder="Re-enter new password"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200"
+                />
+              </div>
+              {passwordError && (
+                <p className="text-xs font-semibold" style={{ color: PALETTE.pinkDeep }}>{passwordError}</p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setShowChangePasswordModal(false)} className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700">Cancel</button>
+                <button type="submit" style={gradientBtnStyle} className="px-4 py-2 rounded-xl text-sm font-semibold">Save Credentials</button>
               </div>
             </form>
           </div>
